@@ -1,5 +1,7 @@
 package app.couchpad.android
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -8,6 +10,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -47,7 +50,7 @@ class AndroidStorage(private val context: Context) : PhoneStorage {
     }
 
     override suspend fun createDownload(name: String, size: Long): DownloadTarget = withContext(Dispatchers.IO) {
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+        val mime = downloadMimeType(name)
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
@@ -75,18 +78,37 @@ class AndroidStorage(private val context: Context) : PhoneStorage {
     }
 
     override fun open(target: DownloadTarget) {
-        val t = target as? Target ?: return
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(t.uri, t.mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val t = target as? Target
+        if (t == null) {
+            showOpenError(target.location)
+            return
+        }
         try {
-            context.startActivity(intent)
-        } catch (_: Exception) {
-            Toast.makeText(context, context.getString(R.string.no_app_to_open), Toast.LENGTH_LONG).show()
+            if (t.mime == APK_MIME_TYPE && !context.packageManager.canRequestPackageInstalls()) {
+                val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", context.packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(settings)
+                Toast.makeText(context, R.string.allow_apk_install, Toast.LENGTH_LONG).show()
+                return
+            }
+
+            context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(t.uri, t.mime)
+                clipData = ClipData.newRawUri(null, t.uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: ActivityNotFoundException) {
+            showOpenError(t.location)
+        } catch (_: SecurityException) {
+            showOpenError(t.location)
         }
     }
 
-    private class Target(
+    private fun showOpenError(location: String) {
+        Toast.makeText(context, context.getString(R.string.no_app_to_open, location), Toast.LENGTH_LONG).show()
+    }
+
+    internal class Target(
         private val out: OutputStream,
         val uri: Uri,
         val mime: String,
@@ -102,6 +124,14 @@ class AndroidStorage(private val context: Context) : PhoneStorage {
     }
 
     companion object {
+        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+
+        internal fun downloadMimeType(name: String): String {
+            val extension = name.substringAfterLast('.', "").lowercase()
+            if (extension == "apk") return APK_MIME_TYPE
+            return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+        }
+
         /** Описание файла по content:// — имя и размер; открывается с нужного места для докачки. */
         fun localFile(context: Context, uri: Uri): LocalFile? {
             val resolver = context.contentResolver

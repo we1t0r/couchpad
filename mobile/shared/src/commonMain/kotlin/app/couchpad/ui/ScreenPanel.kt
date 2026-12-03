@@ -110,6 +110,8 @@ fun ScreenPanel(
     onChangeSettings: ((TouchpadSettings) -> TouchpadSettings) -> Unit,
     immersive: Boolean,
     onImmersive: (Boolean) -> Unit,
+    monitor: String?,
+    onSelectMonitor: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val info by connection.screenInfo.collectAsState()
@@ -117,7 +119,6 @@ fun ScreenPanel(
     val videoSize by connection.videoSize.collectAsState()
     val cursor by connection.cursor.collectAsState()
     val cursorShape by connection.cursorImage.collectAsState()
-    var monitor by rememberSaveable { mutableStateOf<String?>(null) }
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var touched by rememberSaveable { mutableStateOf(false) }
@@ -330,7 +331,7 @@ fun ScreenPanel(
                                     open = false
                                     zoom = 1f
                                     pan = Offset.Zero
-                                    monitor = m.id
+                                    onSelectMonitor(m.id)
                                 },
                                 trailingIcon = if (m.id == info?.monitor) ({ Text("✓") }) else null,
                             )

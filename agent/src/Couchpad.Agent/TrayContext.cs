@@ -22,6 +22,8 @@ sealed class TrayContext : ApplicationContext
         this.host = host;
 
         var menu = new ContextMenuStrip();
+        menu.Items.Add(new ToolStripLabel($"Couchpad v{Protocol.AgentVersion}"));
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Подключить телефон…", null, (_, _) => ShowPairing());
         menu.Items.Add("Телефоны…", null, (_, _) => ShowDevices());
         menu.Items.Add("Файлы телефона…", null, (_, _) => ShowPhoneFiles());
@@ -40,6 +42,9 @@ sealed class TrayContext : ApplicationContext
         };
         menu.Items.Add(signInItem);
         menu.Items.Add(new ToolStripSeparator());
+        var updateItem = new ToolStripMenuItem("Проверить обновления…");
+        updateItem.Click += async (_, _) => await CheckForUpdatesAsync(updateItem);
+        menu.Items.Add(updateItem);
         menu.Items.Add("Поддержать проект…", null, (_, _) => OpenLink(Links.Donate));
         menu.Items.Add("Выход", null, (_, _) => ExitThread());
 
@@ -74,7 +79,7 @@ sealed class TrayContext : ApplicationContext
 
         // Таймер питания: пункт меню для отмены, уведомление при постановке, окно за минуту до срабатывания.
         cancelTimerItem = new ToolStripMenuItem("", null, (_, _) => host.Power.Cancel()) { Visible = false };
-        menu.Items.Insert(0, cancelTimerItem);
+        menu.Items.Insert(2, cancelTimerItem);
         host.Power.Changed += timer => ui.Post(_ => OnTimerChanged(timer), null);
         host.Power.Warning += timer => ui.Post(_ => ShowWarning(timer), null);
         host.Server.WolSetupRequested += () => ui.Post(_ => ShowWol(), null);
@@ -244,6 +249,36 @@ sealed class TrayContext : ApplicationContext
             devicesForm = new DevicesForm(host, ShowPairing);
         devicesForm.Show();
         devicesForm.Activate();
+    }
+
+    static async Task CheckForUpdatesAsync(ToolStripMenuItem item)
+    {
+        item.Enabled = false;
+        item.Text = "Проверка обновлений…";
+        try
+        {
+            var update = await ReleaseUpdates.CheckAsync();
+            if (update is null)
+            {
+                MessageBox.Show("Установлена актуальная версия Couchpad.", "Couchpad");
+                return;
+            }
+
+            var result = MessageBox.Show($"Доступен Couchpad {update.Value.Version}. Открыть страницу загрузки?",
+                "Couchpad", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (result == DialogResult.Yes)
+                OpenLink(update.Value.Url);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show("Не удалось проверить обновления. Попробуйте позже.", "Couchpad",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            item.Text = "Проверить обновления…";
+            item.Enabled = true;
+        }
     }
 
     static void OpenLink(string url)

@@ -3,7 +3,6 @@ package app.couchpad.android
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.webkit.MimeTypeMap
 import androidx.activity.result.ActivityResultLauncher
 import androidx.documentfile.provider.DocumentFile
 import app.couchpad.core.DownloadTarget
@@ -20,7 +19,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStream
 
 /**
  * Папки телефона, открытые компьютеру. Каждую человек выбирает системным окном выбора папки
@@ -110,20 +108,12 @@ class AndroidPhoneFolders(private val context: Context) : PhoneFolders {
     override suspend fun createFile(root: String, folder: String, name: String, size: Long): DownloadTarget = withContext(Dispatchers.IO) {
         checkName(name)
         val dir = resolve(root, folder)
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+        val mime = AndroidStorage.downloadMimeType(name)
         // При совпадении имени Android сам назовёт файл «имя (1)».
         val file = dir.createFile(mime, name) ?: throw FileError("denied", "Телефон не дал создать файл")
         val out = context.contentResolver.openOutputStream(file.uri) ?: throw FileError("denied", "Телефон не дал записать файл")
-        Target(out, "${saved.firstOrNull { it.share.id == root }?.share?.name.orEmpty()}/$folder".trimEnd('/')) { ok -> if (!ok) file.delete() }
-    }
-
-    private class Target(private val out: OutputStream, override val location: String, private val done: (Boolean) -> Unit) : DownloadTarget {
-        override suspend fun write(buffer: ByteArray, count: Int) = withContext(Dispatchers.IO) { out.write(buffer, 0, count) }
-
-        override suspend fun finish(ok: Boolean) = withContext(Dispatchers.IO) {
-            runCatching { out.close() }
-            done(ok)
-        }
+        val location = "${saved.firstOrNull { it.share.id == root }?.share?.name.orEmpty()}/$folder".trimEnd('/')
+        AndroidStorage.Target(out, file.uri, mime, location) { ok -> if (!ok) file.delete() }
     }
 
     /** Файл или папка по пути внутри открытой папки. По «..» и в чужие папки не пройти: идём только вниз по именам. */

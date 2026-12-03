@@ -279,6 +279,13 @@
     <string name="scr_sound_off">Выключить звук ПК</string>
     <string name="settings_screen">Экран и звук</string>
     <string name="settings_donate">Поддержать проект</string>
+    <string name="update_version">Couchpad %1$s</string>
+    <string name="update_check">Проверить обновления</string>
+    <string name="update_checking">Проверка обновлений…</string>
+    <string name="update_current">Установлена актуальная версия Couchpad.</string>
+    <string name="update_error">Не удалось проверить обновления. Попробуйте позже.</string>
+    <string name="update_available">Открыть страницу загрузки версии %1$s</string>
+    <string name="update_open_error">Не удалось открыть страницу загрузки.</string>
     <string name="s_mute_title">Глушить колонки ПК</string>
     <string name="s_mute_sub">Пока звук компьютера играет на телефоне</string>
     <string name="s_mute_info">Кнопка с динамиком на вкладке «Экран» включает звук компьютера на телефоне. С этой настройкой колонки компьютера на это время замолкают (громкость в ноль), а когда звук на телефоне выключите или закроете «Экран», громкость вернётся прежней. Если за это время громкость подняли на самом компьютере, её не трогаем. Звук на телефоне отстаёт от картинки на долю секунды. По умолчанию включено.</string>

@@ -1,7 +1,8 @@
 <resources>
     <string name="scan_prompt">Наведите камеру на QR-код на экране компьютера</string>
 
-    <string name="no_app_to_open">На телефоне нет программы, которая открывает такой файл. Он лежит в «Загрузки/Couchpad».</string>
+    <string name="no_app_to_open">Не удалось открыть файл. Он сохранён в «%1$s».</string>
+    <string name="allow_apk_install">Разреши Couchpad установку приложений, затем вернись и нажми «Открыть» ещё раз.</string>
 
     <string name="tile_monitors_off">Мониторы выкл</string>
     <string name="tile_monitors_on">Мониторы вкл</string>

@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import app.couchpad.core.ButtonSize
 import app.couchpad.core.TouchpadSettings
 import app.couchpad.core.PhoneFolders
+import app.couchpad.core.AppUpdate
+import app.couchpad.core.Protocol
+import app.couchpad.core.checkForAppUpdate
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +51,8 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import app.couchpad.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -147,6 +152,8 @@ fun SettingsScreen(
                 modifier = Modifier.padding(16.dp).fillMaxWidth(),
             ) { Text(stringResource(Res.string.settings_reset)) }
 
+            UpdateSetting()
+
             // Ненавязчиво: одна строка в самом низу, без всплывающих окон и напоминаний.
             val uri = LocalUriHandler.current
             TextButton(
@@ -182,6 +189,50 @@ fun SettingsScreen(
             },
             dismissButton = { TextButton(onClick = { resetting = false }) { Text(stringResource(Res.string.action_cancel)) } },
         )
+    }
+}
+
+@Composable
+private fun UpdateSetting() {
+    val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
+    var checking by remember { mutableStateOf(false) }
+    var update by remember { mutableStateOf<AppUpdate?>(null) }
+    var status by remember { mutableStateOf<StringResource?>(null) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text(stringResource(Res.string.update_version, Protocol.APP_VERSION))
+        OutlinedButton(
+            enabled = !checking,
+            onClick = {
+                checking = true
+                update = null
+                status = null
+                scope.launch {
+                    try {
+                        update = checkForAppUpdate()
+                        if (update == null) status = Res.string.update_current
+                    } catch (_: TimeoutCancellationException) {
+                        status = Res.string.update_error
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        status = Res.string.update_error
+                    } finally {
+                        checking = false
+                    }
+                }
+            },
+        ) {
+            Text(stringResource(if (checking) Res.string.update_checking else Res.string.update_check))
+        }
+        status?.let { Text(stringResource(it)) }
+        update?.let { release ->
+            TextButton(onClick = {
+                runCatching { uri.openUri(release.url) }.onFailure { status = Res.string.update_open_error }
+            }) {
+                Text(stringResource(Res.string.update_available, release.version))
+            }
+        }
     }
 }
 

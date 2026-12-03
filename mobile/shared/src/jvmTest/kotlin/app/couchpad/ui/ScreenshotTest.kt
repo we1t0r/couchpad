@@ -85,7 +85,7 @@ class ScreenshotTest {
         return remember {
             RemoteExtras(
                 device.id, Transfers(scope, NoStorage), NoStorage, NoClipboard,
-                listOf("Привет с телефона", "https://example.com/very/long/link/that/does/not/fit"), {}, { _, _ -> },
+                listOf("Привет с телефона", "https://example.com/very/long/link/that/does/not/fit"), {}, { _, _ -> }, { _, _ -> },
             )
         }
     }

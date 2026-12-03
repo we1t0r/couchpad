@@ -2,7 +2,8 @@
     <string name="app_name" translatable="false">Couchpad</string>
     <string name="scan_prompt">Point the camera at the QR code on the computer screen</string>
 
-    <string name="no_app_to_open">No app on the phone can open this file. It is in Downloads/Couchpad.</string>
+    <string name="no_app_to_open">Couldn’t open the file. It is saved in %1$s.</string>
+    <string name="allow_apk_install">Allow Couchpad to install apps, then return and tap Open again.</string>
 
     <string name="tile_monitors_off">Monitors off</string>
     <string name="tile_monitors_on">Monitors on</string>

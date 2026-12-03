@@ -25,6 +25,7 @@ data class SavedPc(
     val revoked: Boolean = false,
     /** Адрес дома в интернете (имя DDNS или IP, можно с «:порт») — для включения ПК не из дома. */
     val wakeHost: String = "",
+    val monitorId: String? = null,
 )
 
 /** Список компьютеров и идентификатор телефона. Хранится в настройках приложения. */
@@ -50,11 +51,18 @@ class PcStore(private val settings: Settings) {
     }
 
     /** Добавляет или заменяет компьютер с тем же id. */
-    fun save(pc: SavedPc) = change { list -> listOf(pc) + list.filter { it.id != pc.id } }
+    fun save(pc: SavedPc) = change { list ->
+        val previous = list.firstOrNull { it.id == pc.id && it.fingerprint == pc.fingerprint }
+        listOf(pc.copy(monitorId = pc.monitorId ?: previous?.monitorId)) + list.filter { it.id != pc.id }
+    }
 
     fun remove(id: String) = change { list -> list.filter { it.id != id } }
 
     fun setWakeHost(id: String, host: String) = change { list -> list.map { if (it.id == id) it.copy(wakeHost = host.trim()) else it } }
+
+    fun setMonitor(id: String, monitorId: String) = change { list ->
+        list.map { if (it.id == id) it.copy(monitorId = monitorId) else it }
+    }
 
     fun markRevoked(id: String) = change { list -> list.map { if (it.id == id) it.copy(revoked = true) else it } }
 

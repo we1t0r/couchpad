@@ -97,7 +97,9 @@ fun App(
         val transfers = remember { sharedTransfers ?: Transfers(scope, storage) }
         val clipHistory by remoteSettings.clipHistory.collectAsState()
         val shares by incomingShares.collectAsState()
-        val extras = RemoteExtras(device.id, transfers, storage, clipboard, clipHistory, remoteSettings::addClip, store::setWakeHost)
+        val extras = RemoteExtras(
+            device.id, transfers, storage, clipboard, clipHistory, remoteSettings::addClip, store::setWakeHost, store::setMonitor,
+        )
         val pcs by store.pcs.collectAsState()
         val found by discovery.found.collectAsState()
         val link by controller.state.collectAsState()

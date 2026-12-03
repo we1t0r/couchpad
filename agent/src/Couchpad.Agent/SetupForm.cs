@@ -13,10 +13,12 @@ sealed class SetupForm : Form
     readonly Button install = new() { AutoSize = true, Padding = new Padding(12, 3, 12, 3) };
     readonly Button cancel = new() { Text = "Отмена", AutoSize = true, Padding = new Padding(8, 3, 8, 3) };
     readonly Label status = new() { AutoSize = true, MaximumSize = new Size(520, 0), ForeColor = SystemColors.GrayText };
+    readonly bool updating;
 
     public SetupForm()
     {
         var installed = Installer.InstalledDir;
+        updating = installed is not null;
         Text = "Установка Couchpad " + Protocol.AgentVersion;
         Icon = AppIcon.Create();
         StartPosition = FormStartPosition.CenterScreen;
@@ -114,6 +116,11 @@ sealed class SetupForm : Form
         var (ok, error) = await Installer.InstallAsync(dir, autostart.Checked, desktop.Checked, signIn.Checked);
         if (ok)
         {
+            if (updating)
+            {
+                MessageBox.Show(this, $"Couchpad обновлён до версии {Protocol.AgentVersion}. Значок приложения находится в трее рядом с часами.",
+                    "Couchpad", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
             Close();
             return;
         }

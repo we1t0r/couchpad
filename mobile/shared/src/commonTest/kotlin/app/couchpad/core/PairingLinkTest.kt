@@ -69,4 +69,26 @@ class PairingLinkTest {
         // Отозванный не годится для виджета — берём другой.
         assertEquals("pc2", PcStore(settings).lastUsed()!!.id)
     }
+
+    @Test
+    fun store_remembers_monitor_for_each_pc() {
+        val settings = MapSettings()
+        val store = PcStore(settings)
+        val first = SavedPc("pc1", "ПК", listOf("192.168.0.2"), 47800, "fp", "token")
+        val second = first.copy(id = "pc2")
+        store.save(first)
+        store.save(second)
+        assertNull(PcStore(settings).get(first.id)!!.monitorId)
+
+        store.setMonitor(first.id, "display-2")
+        store.setMonitor(second.id, "display-1")
+        store.save(first.copy(token = "new-token"))
+        val reloaded = PcStore(settings)
+        assertEquals("display-2", reloaded.get(first.id)!!.monitorId)
+        assertEquals("display-1", reloaded.get(second.id)!!.monitorId)
+
+        reloaded.remove(first.id)
+        reloaded.save(first)
+        assertNull(PcStore(settings).get(first.id)!!.monitorId)
+    }
 }

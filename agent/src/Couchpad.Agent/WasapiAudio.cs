@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using Couchpad.Agent.Core;
@@ -17,105 +20,227 @@ namespace Couchpad.Agent;
 sealed class WasapiAudio(string dataDir) : IAudioSource
 {
     readonly object gate = new();
-    int muters;
-    MMDevice? mutedDevice;
-    float savedVolume;
+    readonly Dictionary<string, int> mutedDevices = new();
 
     string SavedFile => Path.Combine(dataDir, "speakers-volume.txt");
 
     public IDisposable Start(bool muteSpeakers, Action<float[], int> samples)
     {
-        // Устаревший, но простой и проверенный способ записать всё, что играет; новый WasapiRecorder пока не нужен.
-#pragma warning disable CS0618
-        var capture = new WasapiLoopbackCapture();
-#pragma warning restore CS0618
-        var format = capture.WaveFormat;
-        var converter = new Converter(format);
-        capture.DataAvailable += (_, e) =>
-        {
-            var (buffer, count) = converter.Convert(e.Buffer, e.BytesRecorded);
-            if (count > 0)
-                samples(buffer, count);
-        };
-        capture.StartRecording();
-        if (muteSpeakers)
-            Mute();
+        var stop = new CancellationTokenSource();
+        var worker = Task.Run(() => FollowDefaultOutput(muteSpeakers, samples, stop.Token));
         return new Stop(() =>
         {
-            if (muteSpeakers)
-                Unmute();
+            stop.Cancel();
             try
             {
-                capture.StopRecording();
+                worker.GetAwaiter().GetResult();
             }
-            catch (Exception)
+            finally
             {
+                stop.Dispose();
             }
-            capture.Dispose();
         });
     }
 
-    void Mute()
+    async Task FollowDefaultOutput(bool muteSpeakers, Action<float[], int> samples, CancellationToken stop)
     {
-        lock (gate)
+#pragma warning disable CS0618
+        WasapiLoopbackCapture? capture = null;
+#pragma warning restore CS0618
+        MMDevice? device = null;
+        string? deviceId = null;
+        bool muted = false;
+        try
         {
-            if (muters++ > 0)
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+            do
+            {
+                try
+                {
+                    using var devices = new MMDeviceEnumerator();
+                    devices.TryGetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia, out var current);
+                    try
+                    {
+                        var currentId = current?.ID;
+                        if (capture?.CaptureState == CaptureState.Capturing && currentId == deviceId)
+                            continue;
+
+                        CloseCapture();
+                        if (current is null)
+                            continue;
+
+                        capture = CreateCapture(current, samples);
+                        device = current;
+                        deviceId = currentId;
+                        current = null;
+                        muted = ApplyVolume(device, deviceId!, muteSpeakers);
+                    }
+                    finally
+                    {
+                        current?.Dispose();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // При отключении устройства WASAPI может вернуть ошибку до появления нового выхода.
+                    Debug.WriteLine(ex);
+                }
+            } while (await timer.WaitForNextTickAsync(stop));
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            CloseCapture();
+        }
+
+        void CloseCapture()
+        {
+            if (device is null)
                 return;
             try
             {
-                using var devices = new MMDeviceEnumerator();
-                mutedDevice = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                savedVolume = mutedDevice.AudioEndpointVolume.MasterVolumeLevelScalar;
-                File.WriteAllText(SavedFile, mutedDevice.ID + "\n" + savedVolume.ToString(CultureInfo.InvariantCulture));
-                mutedDevice.AudioEndpointVolume.MasterVolumeLevelScalar = 0;
+                capture?.Dispose();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                mutedDevice = null;
+                Debug.WriteLine(ex);
+            }
+            finally
+            {
+                if (muted)
+                    Unmute(device, deviceId!);
+                muted = false;
+                device.Dispose();
+                device = null;
+                deviceId = null;
+                capture = null;
             }
         }
     }
 
-    void Unmute()
+    static
+#pragma warning disable CS0618
+    WasapiLoopbackCapture CreateCapture(MMDevice device, Action<float[], int> samples)
+    {
+        // Устаревший, но простой и проверенный способ записать всё, что играет; новый WasapiRecorder пока не нужен.
+        var capture = new WasapiLoopbackCapture(device);
+#pragma warning restore CS0618
+        try
+        {
+            var converter = new Converter(capture.WaveFormat);
+            capture.DataAvailable += (_, e) =>
+            {
+                var (buffer, count) = converter.Convert(e.Buffer, e.BytesRecorded);
+                if (count > 0)
+                    samples(buffer, count);
+            };
+            capture.StartRecording();
+            return capture;
+        }
+        catch
+        {
+            capture.Dispose();
+            throw;
+        }
+    }
+
+    string VolumeFile(string deviceId) =>
+        Path.Combine(dataDir, $"speakers-volume-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceId)))}.txt");
+
+    bool ApplyVolume(MMDevice device, string id, bool muteSpeakers)
     {
         lock (gate)
         {
-            if (--muters > 0 || mutedDevice is null)
-                return;
             try
             {
-                // Пока звук шёл на телефон, громкость подняли на самом ПК — так и оставляем.
-                if (mutedDevice.AudioEndpointVolume.MasterVolumeLevelScalar < 0.005f)
-                    mutedDevice.AudioEndpointVolume.MasterVolumeLevelScalar = savedVolume;
-                File.Delete(SavedFile);
+                if (mutedDevices.TryGetValue(id, out var count))
+                {
+                    if (muteSpeakers)
+                        mutedDevices[id] = count + 1;
+                    return muteSpeakers;
+                }
+                var path = VolumeFile(id);
+                RestoreVolume(path, device);
+                if (!muteSpeakers)
+                    return false;
+                var volume = device.AudioEndpointVolume.MasterVolumeLevelScalar;
+                File.WriteAllText(path, id + "\n" + volume.ToString(CultureInfo.InvariantCulture));
+                device.AudioEndpointVolume.MasterVolumeLevelScalar = 0;
+                mutedDevices[id] = 1;
+                return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Debug.WriteLine(ex);
+                return false;
             }
-            mutedDevice.Dispose();
-            mutedDevice = null;
+        }
+    }
+
+    void Unmute(MMDevice device, string id)
+    {
+        lock (gate)
+        {
+            try
+            {
+                if (!mutedDevices.TryGetValue(id, out var count))
+                    return;
+                if (count > 1)
+                {
+                    mutedDevices[id] = count - 1;
+                    return;
+                }
+                mutedDevices.Remove(id);
+                RestoreVolume(VolumeFile(id), device);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+            }
         }
     }
 
     /// <summary>Агент упал, пока колонки были заглушены, — вернуть им громкость.</summary>
     public void RestoreAfterCrash()
     {
+        RestoreVolume(SavedFile);
+        if (!Directory.Exists(dataDir))
+            return;
+        foreach (var path in Directory.EnumerateFiles(dataDir, "speakers-volume-*.txt"))
+            RestoreVolume(path);
+    }
+
+    static void RestoreVolume(string path)
+    {
         try
         {
-            if (!File.Exists(SavedFile))
+            if (!File.Exists(path))
                 return;
-            var lines = File.ReadAllLines(SavedFile);
-            File.Delete(SavedFile);
-            if (lines.Length < 2 || !float.TryParse(lines[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var volume))
+            var id = File.ReadLines(path).FirstOrDefault();
+            if (string.IsNullOrEmpty(id))
                 return;
             using var devices = new MMDeviceEnumerator();
-            using var device = devices.GetDevice(lines[0]);
-            if (device.AudioEndpointVolume.MasterVolumeLevelScalar < 0.005f)
-                device.AudioEndpointVolume.MasterVolumeLevelScalar = volume;
+            using var device = devices.GetDevice(id);
+            RestoreVolume(path, device);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Debug.WriteLine(ex);
         }
+    }
+
+    static void RestoreVolume(string path, MMDevice device)
+    {
+        if (!File.Exists(path))
+            return;
+        var lines = File.ReadAllLines(path);
+        // Если пользователь поднял громкость на ПК, сохраняем его выбор.
+        if (lines.Length >= 2 && float.TryParse(lines[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var volume)
+            && device.AudioEndpointVolume.MasterVolumeLevelScalar < 0.005f)
+            device.AudioEndpointVolume.MasterVolumeLevelScalar = volume;
+        File.Delete(path);
     }
 
     sealed class Stop(Action action) : IDisposable

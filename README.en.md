@@ -22,7 +22,7 @@ Open source, no ads, no accounts, no tracking. Built with AI — [details](#how-
 
 Pairing is a one-time QR code scan. The connection is encrypted, and the PC only accepts commands from paired phones.
 
-**Languages:** the phone app is in English and Russian (it follows the phone's language). The Windows program is in Russian for now; English is coming in the next version.
+**Languages:** the phone app is in English and Russian (it follows the phone's language). The Windows program is currently in Russian.
 
 ## Screenshots
 
@@ -50,12 +50,9 @@ What's planned next. The order isn't final: if you have an idea or a wish, open 
 
 - [ ] **Game buttons on the Screen tab** — a WASD joystick, Space, left and right mouse buttons over the picture, to play from the couch.
 - [ ] **Games running as administrator** — right now Windows blocks key presses from the phone in them.
-- [ ] **Update check** — the Windows program finds a new version and installs it with one click; the app tells you when a new version is out.
-- [ ] **Remember the chosen monitor** — separately for each PC.
+- [ ] **Install updates from the Windows app.** In 1.1, the update check opens the download page.
 - [ ] **English Windows program** and translation of the remaining spots in the app.
 - [ ] **"Report a problem"** right from the app and the tray icon.
-- [ ] **App version in settings.**
-- [ ] **Keep the sound** when the PC switches from speakers to headphones.
 - [ ] **F-Droid** — install and update the app from the catalog.
 
 ## How it was made
